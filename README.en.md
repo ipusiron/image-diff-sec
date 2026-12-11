@@ -25,25 +25,28 @@ image submitted as evidence.
 
 ## 📸 Screenshots
 
-The screenshots are taken from the running tool with the Japanese interface.
+The screenshots show the running tool with the English interface and light theme.
 
-![The result of comparing two document images (light)](assets/screenshot2.png)
-> *121 differing pixels in a document, with the area they cover. SHA-256 also shows that the files differ.*
+![The result of comparing two document images (light)](assets/en/screenshot2.png)
+> *Filenames, original dimensions, comparison dimensions and 121 differing pixels. The result confirms that complete images were compared.*
 
-![The same result in dark mode](assets/screenshot3.png)
-> *The same comparison in dark mode. Differences are red, the bounding box is blue.*
+![The result of comparing documents at a width of 320px](assets/en/screenshot3.png)
+> *File details and the compared area remain readable on a narrow screen. Differences are red and their bounding box is blue.*
 
-![A cropped flyer aligned against the original](assets/screenshot4.png)
-> *A crop of a flyer placed at (60, 90). The 0.7836 score warning and 246 differing pixels are shown.*
+![A cropped flyer aligned against the original](assets/en/screenshot4.png)
+> *A crop of a flyer placed at (60, 90). A dashed outline marks the estimated comparison area, with a 0.7836 score warning and 246 differing pixels.*
 
 ---
 
 ## ✨ Features
 
 - Load two images and compare them
+- See each filename, original dimensions and comparison dimensions, with full-image, downscaled and partial comparisons distinguished
 - Highlight every differing pixel in red
 - Show the raw count, the rate and the area of the difference. Even a single pixel reads as a difference
 - When the sizes differ, locate the smaller image inside the larger one
+- Mark the compared area on the source preview with a black-and-white outline, dashed for a low-score estimate
+- Cancel alignment, then compare the loaded images again or choose other files
 - A tolerance slider ignores small color shifts and re-compares without redoing the alignment
 - Show and copy the SHA-256 of the original file to check whether the files themselves are identical
 - Save a PNG with the red difference and the blue bounding box
@@ -101,6 +104,27 @@ and fake news verification.
 4. Change the tolerance if you need to, and press "Save the difference as PNG" to keep the result
 
 When the sizes differ, the smaller image has to fit inside the larger one. Use the clear buttons to swap an image.
+Use the sun or moon icon in the header to switch between light and dark themes.
+
+During alignment, use "Cancel alignment" to stop. The loaded images stay in place, and focus returns to "Compare images".
+Some work, such as reading image pixels, is synchronous; input is handled when that work returns control to the browser.
+
+### Check what was compared
+
+Each preview shows its filename, original dimensions, comparison dimensions and compared area.
+Direction controls and invisible control characters in filenames appear as markers such as `[RLO U+202E]`.
+Area coordinates are pixels in the comparison image, with `(0, 0)` at its top left.
+If an image exceeded 4096px and was downscaled, these are coordinates after downscaling.
+
+For different sizes, a black-and-white outline on the larger preview marks the compared area.
+A score below 0.90 uses an "Estimated area" label and a dashed outline.
+The outline is a display overlay: it never changes source pixels and is not included in the saved difference PNG.
+The blue box in that PNG encloses differing pixels, so it has a different meaning. Difference-area coordinates start
+at the top left of the cropped difference image.
+
+The result identifies whether complete images at their original dimensions, complete downscaled images, or a partial
+area was compared. A match in a crop or after downscaling does not establish agreement outside that area or across
+the complete original images. SHA-256 checks the complete original files.
 
 ---
 
@@ -212,7 +236,7 @@ down on load, so the comparison is no longer strict at the original resolution.
 - **Memory and time**: the images and the reduced levels are held in the browser. Larger images and wider searches
   cost more time and memory
 - **Responsiveness**: alignment yields to the browser within each search level, so language, theme and help controls
-  remain available. Image changes and repeated comparisons stay disabled until the comparison finishes
+  remain available. Image changes and repeated comparisons become available after the comparison finishes or is cancelled.
   Waiting for rendering can make the total run time longer than the synchronous search.
 - **Asynchronous work**: reselecting an image prevents stale copy notifications, and one image finishing its load
   does not clear the other image's load error. PNG export saves the difference image as it was when the button was pressed
@@ -335,9 +359,13 @@ image-diff-sec/                     # A tampering detector that compares two ima
 ├── .gitignore                      # Paths excluded from Git
 ├── .nojekyll                       # Disables Jekyll processing on Pages
 ├── assets/                         # Images for the README and the site icon
+│   ├── en/                         # English screenshots in the light theme
+│   │   ├── screenshot2.png         # Complete document images compared
+│   │   ├── screenshot3.png         # Comparison at a width of 320px
+│   │   └── screenshot4.png         # Estimated comparison area and crop differences
 │   ├── favicon.svg                 # Site icon (two overlapping images and a difference)
 │   ├── screenshot2.png             # The document sample compared, light theme
-│   ├── screenshot3.png             # The same state in the dark theme
+│   ├── screenshot3.png             # The comparison at 320px in the light theme
 │   └── screenshot4.png             # Two images of different sizes aligned and compared
 ├── CLAUDE.md                       # Development guide for AI
 ├── index.html                      # Markup of the screen

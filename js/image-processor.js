@@ -11,9 +11,68 @@ let matchState = null;
 let resultState = null;
 let copyAttempt = 0;
 let saveAttempt = 0;
+let activeComparison = null;
+let comparisonScope = null;
 
 function emptyImageState() {
-  return { loaded: false, hash: null, notice: null };
+  return { loaded: false, hash: null, notice: null, info: null };
+}
+
+// ファイル名の制御文字を可視化する。表示は必ず textContent を使う。
+function visibleFilename(name) {
+  const names = { 9: "TAB", 10: "LF", 13: "CR", 8203: "ZWSP", 8204: "ZWNJ", 8205: "ZWJ",
+    8206: "LRM", 8207: "RLM", 8234: "LRE", 8235: "RLE", 8236: "PDF", 8237: "LRO", 8238: "RLO",
+    8294: "LRI", 8295: "RLI", 8296: "FSI", 8297: "PDI", 65279: "BOM" };
+  return String(name || "").replace(/[\p{Cc}\p{Cf}\u034f\u2028\u2029]/gu, character => {
+    const code = character.codePointAt(0), hex = code.toString(16).toUpperCase().padStart(4, "0");
+    return `[${names[code] ? names[code] + " " : ""}U+${hex}]`;
+  });
+}
+
+function renderImageInfo(canvasId) {
+  const info = imageStates[canvasId].info;
+  document.getElementById(canvasId + "Info").hidden = !info;
+  document.getElementById(canvasId + "Name").textContent = info ? visibleFilename(info.name) : "";
+  document.getElementById(canvasId + "Dimensions").textContent = info ? window.I18n.t("image.dimensions", info) : "";
+}
+
+function renderScope() {
+  const scope = comparisonScope;
+  document.getElementById("comparisonScope").textContent = scope ? window.I18n.t(scope.key) : "";
+  document.getElementById("regionHint").hidden = !scope?.partial;
+  for (const number of [1, 2]) {
+    const id = "canvas" + number, canvas = document.getElementById(id);
+    const region = scope?.regions[number - 1];
+    const overlay = document.getElementById(id + "Region");
+    const partial = region && (region.width !== canvas.width || region.height !== canvas.height);
+    overlay.hidden = !partial;
+    overlay.classList.toggle("estimated", Boolean(scope?.estimated));
+    if (partial) {
+      overlay.style.left = region.x / canvas.width * 100 + "%";
+      overlay.style.top = region.y / canvas.height * 100 + "%";
+      overlay.style.width = region.width / canvas.width * 100 + "%";
+      overlay.style.height = region.height / canvas.height * 100 + "%";
+    }
+    const label = document.getElementById(id + "RegionText");
+    label.textContent = region ? window.I18n.t(scope.estimated && partial ? "region.estimated" : "region.compared", {
+      ...region, maxX: region.x + region.width - 1, maxY: region.y + region.height - 1
+    }) : "";
+  }
+}
+
+function setComparisonScope(large = null, match = null) {
+  const regions = [1, 2].map(number => {
+    const canvas = document.getElementById("canvas" + number);
+    return { x: 0, y: 0, width: canvas.width, height: canvas.height };
+  });
+  if (large) regions[large - 1] = { ...regions[2 - large], x: match.x, y: match.y };
+  const scaled = Object.values(imageStates).some(state => state.info &&
+    (state.info.originalWidth !== state.info.width || state.info.originalHeight !== state.info.height));
+  comparisonScope = {
+    regions, partial: Boolean(large), scaled, estimated: Boolean(match && matchConfidence(match.score) === "low"),
+    key: large ? (scaled ? "scope.partialScaled" : "scope.partial") : (scaled ? "scope.fullScaled" : "scope.full")
+  };
+  renderScope();
 }
 
 // 通知・ハッシュ表示・位置合わせ・結果を、保持した状態から描き直す。
@@ -76,9 +135,11 @@ function renderTexts() {
   for (const canvasId of ["canvas1", "canvas2"]) {
     renderNotice(canvasId);
     renderHashLabel(canvasId);
+    renderImageInfo(canvasId);
   }
   renderMatch();
   renderResult();
+  renderScope();
 }
 
 // ファイル選択処理の共通化（inputとドロップで同じ確認を行う）
@@ -110,6 +171,7 @@ async function handleFileSelect(file, canvasId) {
     canvas.hidden = true;
     renderHashLabel(canvasId);
     renderNotice(canvasId);
+    renderImageInfo(canvasId);
     document.getElementById(canvasId + "Copy").disabled = true;
     window.UIController.showMessage("error.loadFailed", true);
   };
@@ -159,6 +221,8 @@ async function handleFileSelect(file, canvasId) {
     }
     if (imageStates[canvasId] !== state) return;
     state.loaded = true;
+    state.info = { name: file.name, originalWidth: img.width, originalHeight: img.height, width, height };
+    renderImageInfo(canvasId);
     renderHashLabel(canvasId);
     document.getElementById(canvasId + "Copy").disabled = !state.hash;
     // 別の画像欄で出た読込エラーを、この画像のハッシュ完了で消さない。
@@ -179,11 +243,24 @@ function readCanvas(canvas) {
 }
 
 function setComparing(value) {
+  const cancel = document.getElementById("cancelCompare");
+  const restoreFocus = !value && document.activeElement === cancel;
   comparing = value;
   for (const id of ["compareButton", "image1", "image2", "clear1", "clear2", "tolerance"]) {
     document.getElementById(id).disabled = value;
   }
   document.getElementById("saveDiff").disabled = value || !lastComparison;
+  cancel.hidden = !value;
+  if (restoreFocus) document.getElementById("compareButton").focus();
+}
+
+function cancelComparison() {
+  if (!activeComparison) return;
+  activeComparison = null;
+  resetResult();
+  setComparing(false);
+  window.UIController.showMessage("status.cancelled");
+  document.getElementById("compareButton").focus();
 }
 
 async function yieldForPaint() {
@@ -192,15 +269,17 @@ async function yieldForPaint() {
   await new Promise(requestAnimationFrame);
 }
 
-async function finishMatchSteps(steps) {
+async function finishMatchSteps(steps, job) {
   let started = performance.now();
-  for (let step = steps.next(); ; step = steps.next()) {
+  while (activeComparison === job) {
+    const step = steps.next();
     if (step.done) return step.value;
     if (performance.now() - started >= 12) {
       await new Promise(requestAnimationFrame);
       started = performance.now();
     }
   }
+  return null;
 }
 
 // 重複領域の検出と比較
@@ -218,12 +297,17 @@ async function compareImagesWithOverlap() {
     window.UIController.showMessage("error.noContainment", true);
     return;
   }
+  const job = {};
+  activeComparison = job;
   setComparing(true);
   try {
     if (choice.same) {
       compareImagesSameSize(canvas1, canvas2);
       return;
     }
+    window.UIController.showMessage("status.preparing");
+    await yieldForPaint();
+    if (activeComparison !== job) return;
     const largeCanvas = choice.large === 1 ? canvas1 : canvas2;
     const smallCanvas = choice.large === 1 ? canvas2 : canvas1;
     const large = readCanvas(largeCanvas), small = readCanvas(smallCanvas);
@@ -238,8 +322,10 @@ async function compareImagesWithOverlap() {
     for (let i = 0; i < levels.length; i++) {
       window.UIController.showMessage("status.aligning", false, { step: i + 1, total: levels.length });
       await yieldForPaint();
+      if (activeComparison !== job) return;
       const steps = i === 0 ? searchCoarsestSteps(levels[i]) : refineLevelSteps(levels[i], candidates);
-      candidates = await finishMatchSteps(steps);
+      candidates = await finishMatchSteps(steps, job);
+      if (activeComparison !== job) return;
     }
     const match = candidates[0];
     if (match.score === 0) {
@@ -258,13 +344,19 @@ async function compareImagesWithOverlap() {
       },
       lowScore: matchConfidence(match.score) === "low"
     };
+    setComparisonScope(choice.large, match);
     renderMatch();
     renderComparison();
   } catch {
-    resetResult();
-    window.UIController.showMessage("error.compareFailed", true);
+    if (activeComparison === job) {
+      resetResult();
+      window.UIController.showMessage("error.compareFailed", true);
+    }
   } finally {
-    setComparing(false);
+    if (activeComparison === job) {
+      activeComparison = null;
+      setComparing(false);
+    }
   }
 }
 
@@ -277,6 +369,7 @@ function compareImagesSameSize(canvas1, canvas2) {
   const a = readCanvas(canvas1), b = readCanvas(canvas2);
   if (!a || !b) return;
   lastComparison = { a, b, width: canvas1.width, height: canvas1.height };
+  setComparisonScope();
   renderComparison();
 }
 
@@ -311,7 +404,11 @@ function renderComparison() {
   if (hash1 && hash2) {
     hashMessage.key = hash1 === hash2 ? "hash.same" : "hash.different";
     if (hash1 !== hash2 && result.diffCount === 0) {
-      hashMessage.extraKey = tolerance === 0 ? "hash.metaOnly" : "hash.metaOnlyTolerance";
+      if (comparisonScope.partial || comparisonScope.scaled) {
+        hashMessage.extraKey = tolerance === 0 ? "hash.scopedEqual" : "hash.scopedTolerance";
+      } else {
+        hashMessage.extraKey = tolerance === 0 ? "hash.metaOnly" : "hash.metaOnlyTolerance";
+      }
     }
   }
   resultState = {
@@ -328,8 +425,10 @@ function resetResult() {
   lastComparison = null;
   matchState = null;
   resultState = null;
+  comparisonScope = null;
   renderMatch();
   renderResult();
+  renderScope();
   const canvas = document.getElementById("diffCanvas");
   canvas.width = 0;
   canvas.height = 0;
@@ -409,6 +508,7 @@ function clearImage(inputId, canvasId) {
   canvas.hidden = true;
   renderHashLabel(canvasId);
   renderNotice(canvasId);
+  renderImageInfo(canvasId);
   document.getElementById(canvasId + "Copy").disabled = true;
 
   // メモリ解放
@@ -433,6 +533,7 @@ function cleanupObjectUrls() {
 window.ImageProcessor = {
   handleFileSelect,
   compareImages,
+  cancelComparison,
   clearImage,
   cleanupObjectUrls,
   renderComparison,

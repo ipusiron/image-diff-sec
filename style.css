@@ -138,6 +138,62 @@ canvas {
   border: 1px solid var(--border);
 }
 
+.image-info, .region-text {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.filename {
+  unicode-bidi: bidi-override;
+  direction: ltr;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-weight: bold;
+}
+
+.image-preview {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  vertical-align: top;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.image-preview canvas {
+  display: block;
+  border: 0;
+  margin: 0;
+  height: auto;
+}
+
+/* 比較範囲は画素に描かない。白黒の二重線を写真上でも見分けられるようにする。 */
+.comparison-region {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 3px #000000, inset 0 0 0 5px #ffffff;
+}
+
+.comparison-region.estimated {
+  box-shadow: inset 0 0 0 5px #ffffff;
+}
+
+.comparison-region.estimated::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px dashed #000000;
+}
+
+#comparisonScope {
+  font-weight: bold;
+}
+
+.region-text:empty, #comparisonScope:empty {
+  display: none;
+}
+
 .compare-control {
   text-align: center;
 }

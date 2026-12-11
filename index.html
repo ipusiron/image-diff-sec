@@ -60,7 +60,16 @@
         </div>
         <button type="button" id="clear1" data-i18n="upload.clear"
           data-i18n-aria-label="upload.clearAria1" aria-label="画像1をクリア">クリア</button>
-        <canvas id="canvas1" data-i18n="upload.canvas1" hidden>画像1プレビュー</canvas>
+        <div id="canvas1Info" class="image-info" hidden>
+          <p data-i18n="image.filename">ファイル名</p>
+          <p id="canvas1Name" class="filename" dir="ltr"></p>
+          <p id="canvas1Dimensions"></p>
+        </div>
+        <div class="image-preview">
+          <canvas id="canvas1" data-i18n="upload.canvas1" hidden>画像1プレビュー</canvas>
+          <div id="canvas1Region" class="comparison-region" aria-hidden="true" hidden></div>
+        </div>
+        <p id="canvas1RegionText" class="region-text"></p>
         <p id="canvas1Hash" class="hash"></p>
         <button type="button" id="canvas1Copy" data-i18n="upload.copyHash" disabled
           data-i18n-aria-label="upload.copyAria1" aria-label="画像1のSHA-256をコピー">SHA-256をコピー</button>
@@ -77,7 +86,16 @@
         </div>
         <button type="button" id="clear2" data-i18n="upload.clear"
           data-i18n-aria-label="upload.clearAria2" aria-label="画像2をクリア">クリア</button>
-        <canvas id="canvas2" data-i18n="upload.canvas2" hidden>画像2プレビュー</canvas>
+        <div id="canvas2Info" class="image-info" hidden>
+          <p data-i18n="image.filename">ファイル名</p>
+          <p id="canvas2Name" class="filename" dir="ltr"></p>
+          <p id="canvas2Dimensions"></p>
+        </div>
+        <div class="image-preview">
+          <canvas id="canvas2" data-i18n="upload.canvas2" hidden>画像2プレビュー</canvas>
+          <div id="canvas2Region" class="comparison-region" aria-hidden="true" hidden></div>
+        </div>
+        <p id="canvas2RegionText" class="region-text"></p>
         <p id="canvas2Hash" class="hash"></p>
         <button type="button" id="canvas2Copy" data-i18n="upload.copyHash" disabled
           data-i18n-aria-label="upload.copyAria2" aria-label="画像2のSHA-256をコピー">SHA-256をコピー</button>
@@ -91,12 +109,15 @@
       <output id="toleranceValue" for="tolerance">0</output>
       <p data-i18n="compare.toleranceHint">JPEGは保存し直すだけで全体の画素が少しずつ変わる。そういう画像どうしを比べるときに上げる</p>
       <button type="button" id="compareButton" data-i18n="compare.button">画像を比較</button>
+      <button type="button" id="cancelCompare" data-i18n="compare.cancel" hidden>位置合わせを中止</button>
     </section>
 
     <section class="result">
       <p id="statusMessage" role="status" aria-live="polite"></p>
       <p id="errorMessage" role="alert"></p>
       <h2 data-i18n="result.heading">差分表示</h2>
+      <p id="comparisonScope"></p>
+      <p id="regionHint" data-i18n="region.hint" hidden>入力画像のプレビューの白黒枠は比較した範囲（低スコアでは推定の点線枠）。差分画像の青い枠は違いを囲む枠です。差分の範囲の座標は、差分画像の左上が (0, 0) です。</p>
       <p id="matchResult"></p>
       <p id="matchWarning" class="notice"></p>
       <p id="diffRate" aria-live="polite"></p>
@@ -134,6 +155,7 @@
             <ul>
               <li data-i18n="help.usageCompare1">両方の画像を読み込んだ後、「画像を比較」ボタンをクリック</li>
               <li data-i18n="help.usageCompare2">差分がある箇所を赤色で表示</li>
+              <li data-i18n="help.cancel">位置合わせ中は「位置合わせを中止」で止められます。読み込んだ画像を保ったまま、再比較や画像の選び直しができます。</li>
             </ul>
           </li>
           <li><strong data-i18n="help.usageCheck">結果の確認</strong>
@@ -149,6 +171,8 @@
           <li data-i18n="help.notes1">大きさが違うときは、小さいほうを大きいほうの中から探して重ねる。回転と拡大縮小には対応しない</li>
           <li data-i18n="help.notes2">4096pxを超える画像は縮小されるため、厳密な比較にはならない</li>
           <li data-i18n="help.notes3">処理はブラウザー内だけで行い、画像もハッシュもサーバーに送信しない</li>
+          <li data-i18n="help.scope">各画像のファイル名・元寸法・比較用寸法を確認してください。範囲の座標は比較用画像の左上を (0, 0) とする画素単位です。一部や縮小後の一致だけでは、元画像全体の一致は確認できません。</li>
+          <li data-i18n="region.hint">入力画像のプレビューの白黒枠は比較した範囲（低スコアでは推定の点線枠）。差分画像の青い枠は違いを囲む枠です。差分の範囲の座標は、差分画像の左上が (0, 0) です。</li>
         </ul>
 
         <h3 data-i18n="help.securityHeading">🛡 セキュリティ上の用途</h3>
