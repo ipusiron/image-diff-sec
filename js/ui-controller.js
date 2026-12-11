@@ -119,6 +119,7 @@ function setupLangToggle() {
 
 // エラーと進捗を画面内へ表示する。表示中の文言はキーで覚え、言語の切り替えで訳し直す。
 let currentMessage = null;
+let messageRevision = 0;
 
 function renderMessage() {
   const text = currentMessage ? window.I18n.t(currentMessage.key, currentMessage.params) : "";
@@ -129,6 +130,7 @@ function renderMessage() {
 }
 
 function showMessage(key, error = false, params = {}) {
+  messageRevision++;
   currentMessage = key ? { key, error, params } : null;
   renderMessage();
 }
@@ -140,5 +142,6 @@ window.UIController = {
   setupHelpModal,
   setupLangToggle,
   showMessage,
-  renderMessage
+  renderMessage,
+  get messageRevision() { return messageRevision; }
 };

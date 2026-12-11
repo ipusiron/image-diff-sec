@@ -66,9 +66,44 @@ function nccAt(level, ox, oy) {
       sumLS += value * S.data[si + x];
     }
   }
+  return nccFromSums(stats, sumL, sumLL, sumLS);
+}
+
+function nccFromSums(stats, sumL, sumLL, sumLS) {
   const numerator = sumLS - sumL * stats.sum / stats.n;
   const denominator = Math.sqrt(Math.max(0, sumLL - sumL * sumL / stats.n) * Math.max(0, stats.variance));
   return denominator > 0 ? numerator / denominator : 0;
+}
+
+// 画素の走査は通常関数に置き、generator内の長い数値ループを避ける。
+// 中断したx・yと途中和を引き継ぐため、分割しても加算順はnccAtと同じ。
+function accumulateNccChunk(level, ox, oy, state, budget) {
+  const { L, S } = level;
+  let { x, y, sumL, sumLL, sumLS } = state;
+  let remaining = budget;
+  while (y < S.height && remaining > 0) {
+    const li = (oy + y) * L.width + ox;
+    const si = y * S.width;
+    const end = Math.min(S.width, x + remaining);
+    const count = end - x;
+    for (; x < end; x++) {
+      const value = L.data[li + x];
+      sumL += value;
+      sumLL += value * value;
+      sumLS += value * S.data[si + x];
+    }
+    remaining -= count;
+    if (x === S.width) {
+      x = 0;
+      y++;
+    }
+  }
+  state.x = x;
+  state.y = y;
+  state.sumL = sumL;
+  state.sumLL = sumLL;
+  state.sumLS = sumLS;
+  return budget - remaining;
 }
 
 function candidateOrder(a, b) {
@@ -127,6 +162,78 @@ function refineLevel(level, candidates) {
   return next;
 }
 
+// 描画待ちは呼出側が行う。画素数で区切り、1候補のNCCの途中でも制御を返す。
+// 同期APIと同じ順序で各画素を加算し、候補も同じ順序で追加する。
+function* scanRectanglesSteps(level, rectangles, pixelBudget) {
+  if (!Number.isSafeInteger(pixelBudget) || pixelBudget < 1) {
+    throw new RangeError("invalid pixel budget");
+  }
+  const { S, stats } = level;
+  const candidatePixels = S.width * S.height;
+  const next = [];
+  const state = { x: 0, y: 0, sumL: 0, sumLL: 0, sumLS: 0 };
+  let remaining = pixelBudget;
+  let remainingCandidates = 1024;
+  for (const rect of rectangles) {
+    for (let oy = rect.minY; oy <= rect.maxY; oy++) {
+      for (let ox = rect.minX; ox <= rect.maxX; ox++) {
+        let score;
+        // 予算内に収まる候補は既存の同期ホットループをそのまま使う。
+        if (candidatePixels <= remaining) {
+          score = nccAt(level, ox, oy);
+          remaining -= candidatePixels;
+          if (remaining === 0) {
+            yield;
+            remaining = pixelBudget;
+            remainingCandidates = 1024;
+          }
+        } else {
+          state.x = 0;
+          state.y = 0;
+          state.sumL = 0;
+          state.sumLL = 0;
+          state.sumLS = 0;
+          while (state.y < S.height) {
+            remaining -= accumulateNccChunk(level, ox, oy, state, remaining);
+            if (remaining === 0) {
+              yield;
+              remaining = pixelBudget;
+              remainingCandidates = 1024;
+            }
+          }
+          score = nccFromSums(stats, state.sumL, state.sumLL, state.sumLS);
+        }
+        pushCandidate(next, { x: ox, y: oy, score });
+        // ごく小さい画像ではNCCより候補の整列が支配的になるため、候補数も区切る。
+        if (--remainingCandidates === 0) {
+          yield;
+          remaining = pixelBudget;
+          remainingCandidates = 1024;
+        }
+      }
+    }
+  }
+  return next;
+}
+
+function* searchCoarsestSteps(level, pixelBudget = 262144) {
+  return yield* scanRectanglesSteps(level, [{
+    minX: 0, minY: 0,
+    maxX: level.L.width - level.S.width,
+    maxY: level.L.height - level.S.height
+  }], pixelBudget);
+}
+
+function* refineLevelSteps(level, candidates, pixelBudget = 262144) {
+  const rectangles = candidates.map(candidate => ({
+    minX: Math.max(0, candidate.x * 2 - 3),
+    minY: Math.max(0, candidate.y * 2 - 3),
+    maxX: Math.min(level.L.width - level.S.width, candidate.x * 2 + 3),
+    maxY: Math.min(level.L.height - level.S.height, candidate.y * 2 + 3)
+  }));
+  return yield* scanRectanglesSteps(level, rectangles, pixelBudget);
+}
+
 function findBestMatch(L, W, H, S, w, h) {
   const levels = buildLevels(L, W, H, S, w, h);
   let candidates = searchCoarsest(levels[0]);
@@ -141,6 +248,7 @@ function matchConfidence(score) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     toLuma, chooseLargeSmall, downsample, coarsestFactor, isFlat,
-    findBestMatch, matchConfidence, buildLevels, searchCoarsest, refineLevel
+    findBestMatch, matchConfidence, buildLevels, searchCoarsest, refineLevel,
+    searchCoarsestSteps, refineLevelSteps
   };
 }
