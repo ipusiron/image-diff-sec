@@ -44,13 +44,13 @@ function app() {
     },
     setTimeout: callback => callback(),
     requestAnimationFrame: callback => callback(),
-    Uint8ClampedArray, Uint8Array, Date, performance
+    Uint8ClampedArray, Uint8Array, Date, performance, File, atob
   };
   sandbox.window = sandbox;
   sandbox.I18n = { t: key => key };
   const context = vm.createContext(sandbox);
   for (const file of ["js/core/hash.js", "js/core/pixel-diff.js", "js/core/template-match.js",
-    "js/ui-controller.js", "js/image-processor.js"]) {
+    "js/sample-data.js", "js/ui-controller.js", "js/image-processor.js"]) {
     vm.runInContext(readFileSync(join(__dirname, "..", file), "utf8"), context, { filename: file });
   }
   const file = { name: "fixture.png", type: "image/png", arrayBuffer: async () => new ArrayBuffer(1) };
@@ -340,3 +340,119 @@ test("中止後にクリア・再選択でき、古い結果は新しい画像�
   assert.equal(a.element("canvas1Region").hidden, true);
   assert.equal(a.element("errorMessage").textContent, "");
 });
+
+test("サンプルは両方の旧画像と結果を先に消し、2枚の完了後も自動比較しない", async () => {
+  const a = app();
+  await a.load("canvas1"); await a.load("canvas2");
+  await a.ImageProcessor.compareImages();
+  a.ImageProcessor.loadSample("document");
+  const [first, second] = a.images.slice(-2);
+  assert.equal(a.state("imageStates.canvas1.loaded || imageStates.canvas2.loaded"), false);
+  assert.equal(a.state("lastComparison"), null);
+  assert.equal(a.element("saveDiff").disabled, true);
+  assert.equal(a.element("sampleStatus").textContent, "sample.loading");
+  await second.onload();
+  assert.equal(a.state("sampleLoad.loaded"), 1);
+  assert.equal(a.element("sampleStatus").textContent, "sample.loading");
+  await first.onload();
+  assert.equal(a.element("sampleStatus").textContent, "sample.ready");
+  assert.equal(a.element("canvas1Name").textContent, "doc_original.png");
+  assert.equal(a.element("canvas2Name").textContent, "doc_edited.png");
+  assert.equal(a.element("canvas1Source").textContent, "sample.source");
+  assert.equal(a.state("lastComparison"), null);
+  assert.equal(a.urls.size, 0);
+});
+
+test("片側のサンプル読込失敗は近くに通知し、他方の完了で成功表示へ戻さない", async () => {
+  const a = app();
+  a.ImageProcessor.loadSample("qr");
+  const [first, second] = a.images.slice(-2);
+  first.onerror();
+  await second.onload();
+  assert.equal(a.element("sampleError").textContent, "sample.failed");
+  assert.equal(a.element("sampleStatus").textContent, "");
+  assert.equal(a.state("imageStates.canvas1.loaded"), false);
+  assert.equal(a.state("imageStates.canvas2.loaded"), true);
+  a.ImageProcessor.loadSample("flyer");
+  await a.images.at(-1).onload(); await a.images.at(-2).onload();
+  assert.equal(a.element("sampleError").textContent, "");
+  assert.equal(a.element("sampleStatus").textContent, "sample.ready");
+  assert.equal(a.element("canvas1Name").textContent, "flyer_before.png");
+  assert.equal(a.urls.size, 0);
+});
+
+test("サンプルを連続で読み込んでも古いonloadとonerrorは新しいペアを変更しない", async () => {
+  const a = app();
+  a.ImageProcessor.loadSample("document");
+  const old = a.images.slice(-2);
+  a.ImageProcessor.loadSample("qr");
+  await a.images.at(-2).onload(); await a.images.at(-1).onload();
+  await old[0].onload(); old[1].onerror();
+  assert.equal(a.element("canvas1Name").textContent, "qr_legit.png");
+  assert.equal(a.element("canvas2Name").textContent, "qr_fake.png");
+  assert.equal(a.element("sampleStatus").textContent, "sample.ready");
+  assert.equal(a.element("sampleError").textContent, "");
+  assert.equal(a.element("errorMessage").textContent, "");
+  assert.equal(a.urls.size, 0);
+});
+
+for (const action of ["clear", "select"]) {
+  for (const rejected of [false, true]) {
+    test(`サンプルの遅いhash${rejected ? "失敗" : "完了"}は${action}後の状態に戻らない`, async () => {
+      const a = app(), hash = deferred();
+      a.crypto.subtle.digest = () => hash.promise;
+      a.ImageProcessor.loadSample("document");
+      const [first, second] = a.images.slice(-2);
+      const pending = first.onload();
+      a.crypto.subtle.digest = async () => new Uint8Array(32).buffer;
+      if (action === "clear") a.ImageProcessor.clearImage("image1", "canvas1");
+      else await a.load("canvas1");
+      if (rejected) hash.reject(new Error("late digest failure")); else hash.resolve(new Uint8Array(32).buffer);
+      await pending; await second.onload();
+      assert.equal(a.state("sampleLoad"), null);
+      assert.equal(a.element("sampleStatus").textContent, "");
+      assert.equal(a.element("sampleError").textContent, "");
+      assert.equal(a.element("canvas1Name").textContent, action === "select" ? "fixture.png" : "");
+      assert.equal(a.element("canvas1Source").textContent, "");
+      assert.equal(a.state("imageStates.canvas2.loaded"), false);
+      assert.equal(a.urls.size, 0);
+    });
+  }
+}
+
+test("比較中はサンプル入口とAPIを止め、中止直後には読み込める", async () => {
+  const a = app();
+  await prepareCrop(a);
+  a.state("globalThis.resume = null; yieldForPaint = () => new Promise(resolve => { resume = resolve; })");
+  const pending = a.ImageProcessor.compareImages();
+  assert.equal(a.element("loadSample").disabled, true);
+  assert.equal(a.element("sampleSelect").disabled, true);
+  const count = a.images.length;
+  a.ImageProcessor.loadSample("qr");
+  assert.equal(a.images.length, count);
+  a.ImageProcessor.cancelComparison();
+  assert.equal(a.element("loadSample").disabled, false);
+  a.ImageProcessor.loadSample("qr");
+  assert.equal(a.images.length, count + 2);
+  a.state("resume()");
+  await pending;
+  assert.equal(a.element("sampleStatus").textContent, "sample.loading");
+  assert.equal(a.state("lastComparison"), null);
+});
+
+for (const unavailable of ["missing", "rejected"]) {
+  test(`SHA-256が${unavailable}でもサンプル2枚の読込は完了し、画素を比較できる`, async () => {
+    const a = app();
+    if (unavailable === "missing") a.crypto.subtle = undefined;
+    else a.crypto.subtle.digest = async () => { throw new Error("digest unavailable"); };
+    a.ImageProcessor.loadSample("document");
+    await a.images.at(-2).onload(); await a.images.at(-1).onload();
+    assert.equal(a.element("sampleStatus").textContent, "sample.ready");
+    assert.equal(a.state("imageStates.canvas1.loaded && imageStates.canvas2.loaded"), true);
+    assert.equal(a.state("imageStates.canvas1.hash || imageStates.canvas2.hash"), null);
+    assert.equal(a.element("canvas1Copy").disabled, true);
+    await a.ImageProcessor.compareImages();
+    assert.equal(a.state("resultState.diffCount"), 0);
+    assert.equal(a.urls.size, 0);
+  });
+}

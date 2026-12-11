@@ -13,6 +13,7 @@ let copyAttempt = 0;
 let saveAttempt = 0;
 let activeComparison = null;
 let comparisonScope = null;
+let sampleLoad = null;
 
 function emptyImageState() {
   return { loaded: false, hash: null, notice: null, info: null };
@@ -34,6 +35,65 @@ function renderImageInfo(canvasId) {
   document.getElementById(canvasId + "Info").hidden = !info;
   document.getElementById(canvasId + "Name").textContent = info ? visibleFilename(info.name) : "";
   document.getElementById(canvasId + "Dimensions").textContent = info ? window.I18n.t("image.dimensions", info) : "";
+  document.getElementById(canvasId + "Source").textContent = info?.sampleKey
+    ? window.I18n.t("sample.source", { name: window.I18n.t(info.sampleKey) }) : "";
+}
+
+function renderSampleStatus() {
+  const job = sampleLoad;
+  const params = job ? { name: window.I18n.t(job.key), count: job.loaded } : {};
+  document.getElementById("sampleStatus").textContent = job && job.status !== "failed"
+    ? window.I18n.t(job.status === "ready" ? "sample.ready" : "sample.loading", params) : "";
+  document.getElementById("sampleError").textContent = job?.status === "failed" ? window.I18n.t("sample.failed", params) : "";
+}
+
+function finishSampleImage(job, success) {
+  if (!job || sampleLoad !== job) return;
+  if (success) job.loaded++;
+  else job.status = "failed";
+  if (job.loaded === 2 && job.status !== "failed") job.status = "ready";
+  renderSampleStatus();
+}
+
+function invalidateSampleLoad() {
+  const previous = sampleLoad;
+  sampleLoad = null;
+  if (previous) {
+    for (const number of [1, 2]) {
+      const state = imageStates["canvas" + number];
+      if (state.sampleJob === previous && !state.loaded) clearImage("image" + number, "canvas" + number, true);
+    }
+  }
+  renderSampleStatus();
+}
+
+function loadSample(id) {
+  if (comparing) return;
+  const keys = { document: "sample.document", qr: "sample.qr", flyer: "sample.flyer" };
+  if (!Object.hasOwn(keys, id)) return;
+  invalidateSampleLoad();
+  // ペアの旧画像を先に両方消し、途中の失敗でも新旧画像を混ぜない。
+  clearImage("image1", "canvas1", true);
+  clearImage("image2", "canvas2", true);
+  const job = { key: keys[id], loaded: 0, status: "loading" };
+  sampleLoad = job;
+  renderSampleStatus();
+  try {
+    const files = SampleImages[id].map(item => {
+      const bytes = Uint8Array.from(atob(item.base64), character => character.charCodeAt(0));
+      return new File([bytes], item.name, { type: "image/png" });
+    });
+    files.forEach((file, index) => {
+      const canvasId = "canvas" + (index + 1);
+      handleFileSelect(file, canvasId, job).catch(() => {
+        if (sampleLoad !== job) return;
+        clearImage("image" + (index + 1), canvasId, true);
+        finishSampleImage(job, false);
+      });
+    });
+  } catch {
+    finishSampleImage(job, false);
+  }
 }
 
 function renderScope() {
@@ -140,18 +200,21 @@ function renderTexts() {
   renderMatch();
   renderResult();
   renderScope();
+  renderSampleStatus();
 }
 
 // ファイル選択処理の共通化（inputとドロップで同じ確認を行う）
-async function handleFileSelect(file, canvasId) {
+async function handleFileSelect(file, canvasId, sampleJob = null) {
   if (!file || comparing) return;
+  if (!sampleJob) invalidateSampleLoad();
   const inputId = canvasId === "canvas1" ? "image1" : "image2";
-  clearImage(inputId, canvasId);
+  clearImage(inputId, canvasId, true);
   if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
     window.UIController.showMessage("error.unsupportedType", true);
     return;
   }
   const state = emptyImageState();
+  state.sampleJob = sampleJob;
   imageStates[canvasId] = state;
   const img = new Image();
   const objectUrl = URL.createObjectURL(file);
@@ -174,6 +237,7 @@ async function handleFileSelect(file, canvasId) {
     renderImageInfo(canvasId);
     document.getElementById(canvasId + "Copy").disabled = true;
     window.UIController.showMessage("error.loadFailed", true);
+    finishSampleImage(sampleJob, false);
   };
 
   img.onload = async () => {
@@ -221,10 +285,12 @@ async function handleFileSelect(file, canvasId) {
     }
     if (imageStates[canvasId] !== state) return;
     state.loaded = true;
-    state.info = { name: file.name, originalWidth: img.width, originalHeight: img.height, width, height };
+    state.info = { name: file.name, originalWidth: img.width, originalHeight: img.height, width, height,
+      sampleKey: sampleJob?.key || null };
     renderImageInfo(canvasId);
     renderHashLabel(canvasId);
     document.getElementById(canvasId + "Copy").disabled = !state.hash;
+    finishSampleImage(sampleJob, true);
     // 別の画像欄で出た読込エラーを、この画像のハッシュ完了で消さない。
   };
 
@@ -246,7 +312,7 @@ function setComparing(value) {
   const cancel = document.getElementById("cancelCompare");
   const restoreFocus = !value && document.activeElement === cancel;
   comparing = value;
-  for (const id of ["compareButton", "image1", "image2", "clear1", "clear2", "tolerance"]) {
+  for (const id of ["compareButton", "image1", "image2", "clear1", "clear2", "tolerance", "sampleSelect", "loadSample"]) {
     document.getElementById(id).disabled = value;
   }
   document.getElementById("saveDiff").disabled = value || !lastComparison;
@@ -495,8 +561,9 @@ async function copyHash(canvasId) {
 }
 
 // 画像クリア処理
-function clearImage(inputId, canvasId) {
+function clearImage(inputId, canvasId, keepSampleJob = false) {
   if (comparing) return;
+  if (!keepSampleJob) invalidateSampleLoad();
   imageStates[canvasId] = emptyImageState();
   const input = document.getElementById(inputId);
   input.value = "";
@@ -532,6 +599,7 @@ function cleanupObjectUrls() {
 // エクスポート（グローバルスコープに公開）
 window.ImageProcessor = {
   handleFileSelect,
+  loadSample,
   compareImages,
   cancelComparison,
   clearImage,
