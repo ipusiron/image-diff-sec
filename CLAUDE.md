@@ -14,6 +14,7 @@
 ## Development Commands
 
 - **自動テスト**: Node22以上で`npm test`（`node --test`、依存のインストール不要）
+- **サンプルの再生成**: `node scripts/build-samples.js`。生成済みJSを同梱するため利用者のビルドは不要
 - **ローカル実行**: `index.html`を直接開く、または`python -m http.server 8000 --bind 127.0.0.1`
 - **HTTP確認**: `http://127.0.0.1:8000/`を開く。CSP違反・404・consoleのエラーと警告がないことを確認
 - **CI**: `.github/workflows/test.yml`がpushとpull_requestでNode22のテストを実行
@@ -29,6 +30,8 @@
 - **js/core/hash.js**: `toHex`によるSHA-256の16進表記への変換
 - **js/i18n.js**: 日本語と英語の辞書、`t`・`apply`・`init`・`setLanguage`。他のスクリプトより先に読み込む
 - **js/image-processor.js**: Blob URLによる画像読み込み、状態管理、段ごとの探索、差分描画、ハッシュ・PNG保存
+- **js/sample-data.js**: 元PNG6枚をBase64で保持する生成済みclassic script。image-processorより前に読み込む
+- **scripts/build-samples.js**: samplesを読み取り、sample-data.jsを再生成。元画像は変更しない
 - **js/theme-init.js**: `<head>`のstylesheetの直後で同期読み込みし、最初の描画の前に`<html>`へ`dark-mode`を付ける（保存値`darkMode`、なければOS設定）
 - **js/ui-controller.js**: 入力とドロップの共通処理、テーマの切り替えと保存、モーダル、言語切り替え、メッセージ欄
 - **js/main.js**: DOMContentLoadedで初期化し、addEventListenerでイベントを登録
@@ -70,6 +73,10 @@
 - SHA-256は元ファイル全体から計算。画素一致とファイル一致を区別
 - crypto.subtleがなくても画素比較を継続。ストレージの例外でもテーマ切り替えを継続
 - 比較中は再実行・画像変更を無効化。読込中の古い非同期処理は現在の状態を上書きしない
+- サンプル開始時は両側の旧状態を同時に失効し、2枚とも置き換える。比較は利用者が実行する
+- 通常画像への変更・クリアはサンプルjobを失効。未完了の相手側も無効化し、完了済み画像は保持する
+- サンプルの進捗・完了・失敗はjobの所有権を確認して更新。片側失敗を他側完了で成功表示にしない
+- サンプルはFileへ復元し、通常画像と同じ読込・SHA-256処理を使う。fetchやCSPの緩和は不要
 - 位置合わせ中止はactiveComparisonのjobを失効させ、画像を保って操作を戻す。awaitの前後・結果反映・catch/finallyで所有権を確認
 - 中止直後の再比較を旧処理が終了・失敗・クリアしないこと。中止後は比較ボタンへフォーカスを戻す
 - ファイル名はtextContentで表示。方向制御・不可視の制御文字を可視化し、CSSで左から並び順どおりに表示
@@ -133,7 +140,8 @@ samplesの6枚は変更しないでください。許容差0の差分は次の�
 切り出し6例・合成模様7例・RGBA比較8例・率の表示11例も固定期待値としてテストします。
 READMEの表・画像参照・全ファイルのツリー・HTMLコメント内のYAMLも検証対象です。
 README先頭のメタデータの構造と識別値は維持してください。
-日英の辞書は116キーで、キーの集合・差し込みの名前・HTMLのフォールバック文言も検証対象です。
+日英の辞書は128キーで、キーの集合・差し込みの名前・HTMLのフォールバック文言も検証対象です。
+サンプルデータは元PNG6枚の全バイトおよび再生成結果と照合します。差分・SHA-256の期待値も維持してください。
 
 ## Context
 

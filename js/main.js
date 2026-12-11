@@ -25,6 +25,9 @@ document.addEventListener("DOMContentLoaded", () => {
   // 比較ボタンのイベント設定
   document.getElementById("compareButton").addEventListener("click", window.ImageProcessor.compareImages);
   document.getElementById("cancelCompare").addEventListener("click", window.ImageProcessor.cancelComparison);
+  document.getElementById("loadSample").addEventListener("click", () => {
+    window.ImageProcessor.loadSample(document.getElementById("sampleSelect").value);
+  });
   for (const number of [1, 2]) {
     document.getElementById("clear" + number).addEventListener("click", () => {
       window.ImageProcessor.clearImage("image" + number, "canvas" + number);

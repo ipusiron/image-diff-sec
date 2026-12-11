@@ -49,6 +49,21 @@
   </header>
 
   <main>
+    <section class="sample-panel" aria-labelledby="sampleHeading">
+      <h2 id="sampleHeading" data-i18n="sample.heading">サンプルで試す</h2>
+      <p id="sampleReplace" data-i18n="sample.replace">選んだサンプル2枚で、現在の画像1・画像2を置き換えます。比較は読み込み後に実行してください。</p>
+      <div class="sample-controls">
+        <label for="sampleSelect" data-i18n="sample.label">サンプルの種類</label>
+        <select id="sampleSelect" aria-describedby="sampleReplace">
+          <option value="document" data-i18n="sample.document">文書</option>
+          <option value="qr" data-i18n="sample.qr">QRコード</option>
+          <option value="flyer" data-i18n="sample.flyer">チラシ</option>
+        </select>
+        <button type="button" id="loadSample" data-i18n="sample.button">2枚を読み込む</button>
+      </div>
+      <p id="sampleStatus" role="status" aria-live="polite"></p>
+      <p id="sampleError" role="alert"></p>
+    </section>
     <section class="upload">
       <div class="upload-box">
         <h2 data-i18n="upload.image1">画像1</h2>
@@ -63,6 +78,7 @@
         <div id="canvas1Info" class="image-info" hidden>
           <p data-i18n="image.filename">ファイル名</p>
           <p id="canvas1Name" class="filename" dir="ltr"></p>
+          <p id="canvas1Source"></p>
           <p id="canvas1Dimensions"></p>
         </div>
         <div class="image-preview">
@@ -89,6 +105,7 @@
         <div id="canvas2Info" class="image-info" hidden>
           <p data-i18n="image.filename">ファイル名</p>
           <p id="canvas2Name" class="filename" dir="ltr"></p>
+          <p id="canvas2Source"></p>
           <p id="canvas2Dimensions"></p>
         </div>
         <div class="image-preview">
@@ -149,6 +166,7 @@
             <ul>
               <li data-i18n="help.usageLoad1">「ファイルを選択」ボタンをクリック</li>
               <li data-i18n="help.usageLoad2">または、点線枠内に画像をドラッグ&ドロップ</li>
+              <li data-i18n="help.sample">手元に画像がなければ「サンプルで試す」で2枚を読み込めます。現在の2枚を置き換え、読み込み完了後に「画像を比較」を押します。</li>
             </ul>
           </li>
           <li><strong data-i18n="help.usageCompare">画像の比較</strong>
@@ -216,6 +234,7 @@
   <script src="js/core/pixel-diff.js"></script>
   <script src="js/core/template-match.js"></script>
   <script src="js/core/hash.js"></script>
+  <script src="js/sample-data.js"></script>
   <script src="js/image-processor.js"></script>
   <script src="js/ui-controller.js"></script>
   <script src="js/main.js"></script>
