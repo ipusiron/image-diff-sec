@@ -30,9 +30,21 @@ const I18n = (() => {
     'upload.copyAria1': '画像1のSHA-256をコピー',
     'upload.copyAria2': '画像2のSHA-256をコピー',
 
+    'image.filename': 'ファイル名',
+    'image.dimensions': '元寸法 {originalWidth}×{originalHeight} px ／ 比較用 {width}×{height} px',
+    'region.compared': '比較範囲: x {x}〜{maxX}, y {y}〜{maxY}（{width}×{height} px、比較用画像の左上が原点）',
+    'region.estimated': '推定した比較範囲: x {x}〜{maxX}, y {y}〜{maxY}（{width}×{height} px、比較用画像の左上が原点）',
+    'region.hint': '入力画像のプレビューの白黒枠は比較した範囲（低スコアでは推定の点線枠）。' +
+      '差分画像の青い枠は違いを囲む枠です。差分の範囲の座標は、差分画像の左上が (0, 0) です。',
+    'scope.full': '比較対象: 両画像の全体（元寸法のまま）',
+    'scope.fullScaled': '比較対象: 縮小後の画像全体。元解像度での一致は未確認です。',
+    'scope.partial': '比較対象: 大きい画像の一部と、小さい画像の全体。範囲外は比較していません。',
+    'scope.partialScaled': '比較対象: 縮小後の大きい画像の一部と、小さい画像の全体。範囲外や元解像度での一致は未確認です。',
+
     'compare.toleranceLabel': '許容差（0＝厳密に比較）',
     'compare.toleranceHint': 'JPEGは保存し直すだけで全体の画素が少しずつ変わる。そういう画像どうしを比べるときに上げる',
     'compare.button': '画像を比較',
+    'compare.cancel': '位置合わせを中止',
 
     'result.heading': '差分表示',
     'result.canvasFallback': '差分プレビュー',
@@ -60,8 +72,12 @@ const I18n = (() => {
     'hash.different': 'ファイルは別物（SHA-256が不一致）',
     'hash.metaOnly': '画素は一致するが、ファイルは別物である。メタデータ（Exifなど）や圧縮の設定だけが違う可能性がある',
     'hash.metaOnlyTolerance': '許容差の範囲では画素が一致するが、ファイルは別物である',
+    'hash.scopedEqual': '比較した範囲の画素は一致します。範囲外や元解像度の画像全体の一致を示すものではありません。',
+    'hash.scopedTolerance': '比較した範囲の画素は許容差内で一致します。範囲外や元解像度の画像全体の一致を示すものではありません。',
 
     'status.aligning': '位置合わせ中…（{step} / {total} 段）',
+    'status.preparing': '位置合わせの準備中…',
+    'status.cancelled': '位置合わせを中止しました。画像を選び直すか、もう一度比較できます。',
 
     'notice.downscaled':
       '⚠ 画像{number}は4096pxを超えていたので縮小して読み込んだ（{originalWidth}×{originalHeight} → {width}×{height}）。' +
@@ -87,6 +103,9 @@ const I18n = (() => {
     'help.usageCompare': '画像の比較',
     'help.usageCompare1': '両方の画像を読み込んだ後、「画像を比較」ボタンをクリック',
     'help.usageCompare2': '差分がある箇所を赤色で表示',
+    'help.cancel': '位置合わせ中は「位置合わせを中止」で止められます。読み込んだ画像を保ったまま、再比較や画像の選び直しができます。',
+    'help.scope': '各画像のファイル名・元寸法・比較用寸法を確認してください。' +
+      '範囲の座標は比較用画像の左上を (0, 0) とする画素単位です。一部や縮小後の一致だけでは、元画像全体の一致は確認できません。',
     'help.usageCheck': '結果の確認',
     'help.usageCheck1': '異なる画素の実数と範囲を確認する',
     'help.usageCheck2': '差分率の大小だけでは、改ざんの重さは決まらない',
@@ -155,10 +174,24 @@ const I18n = (() => {
     'upload.copyAria1': 'Copy the SHA-256 of image 1',
     'upload.copyAria2': 'Copy the SHA-256 of image 2',
 
+    'image.filename': 'Filename',
+    'image.dimensions': 'Original {originalWidth}×{originalHeight} px / Compared at {width}×{height} px',
+    'region.compared': 'Compared area: x {x}–{maxX}, y {y}–{maxY} ({width}×{height} px; origin: top left of the comparison image)',
+    'region.estimated': 'Estimated area: x {x}–{maxX}, y {y}–{maxY} ({width}×{height} px; origin: top left of the comparison image)',
+    'region.hint': 'The black-and-white outline on the source preview marks the compared area (dashed when the score is low). ' +
+      'The blue box in the difference image encloses differing pixels. Difference-area coordinates start at (0, 0) ' +
+      'at the top left of the difference image.',
+    'scope.full': 'Compared: both complete images at their original dimensions.',
+    'scope.fullScaled': 'Compared: complete images after downscaling. Agreement at the original resolution has not been checked.',
+    'scope.partial': 'Compared: part of the larger image and all of the smaller image. The area outside was not compared.',
+    'scope.partialScaled': 'Compared: part of the larger image and all of the smaller image after downscaling. ' +
+      'The area outside and agreement at the original resolution have not been checked.',
+
     'compare.toleranceLabel': 'Tolerance (0 = exact match)',
     'compare.toleranceHint':
       'Re-saving a JPEG alone shifts every pixel slightly. Raise this when you compare such images.',
     'compare.button': 'Compare images',
+    'compare.cancel': 'Cancel alignment',
 
     'result.heading': 'Difference view',
     'result.canvasFallback': 'Preview of the difference',
@@ -188,8 +221,14 @@ const I18n = (() => {
     'hash.metaOnly':
       'The pixels match, but the files are different. Only metadata (such as Exif) or the compression settings may differ.',
     'hash.metaOnlyTolerance': 'The pixels match within the tolerance, but the files are different',
+    'hash.scopedEqual': 'Pixels in the compared area match. This does not establish agreement outside that area ' +
+      'or across the complete images at their original resolution.',
+    'hash.scopedTolerance': 'Pixels in the compared area match within the tolerance. This does not establish agreement outside that area ' +
+      'or across the complete images at their original resolution.',
 
     'status.aligning': 'Aligning… ({step} / {total} levels)',
+    'status.preparing': 'Preparing alignment…',
+    'status.cancelled': 'Alignment cancelled. Choose other images or compare again.',
 
     'notice.downscaled':
       '⚠ Image {number} was larger than 4096px, so it was scaled down on load ' +
@@ -217,6 +256,9 @@ const I18n = (() => {
     'help.usageCompare': 'Compare the images',
     'help.usageCompare1': 'Once both images are loaded, click the "Compare images" button',
     'help.usageCompare2': 'Differing areas are shown in red',
+    'help.cancel': 'Use "Cancel alignment" to stop alignment. The loaded images are kept, so you can compare again or choose other files.',
+    'help.scope': 'Check each filename, original dimensions and comparison dimensions. Area coordinates are pixels in the comparison image, ' +
+      'with (0, 0) at its top left. A match in a crop or after downscaling does not establish that the complete original images match.',
     'help.usageCheck': 'Read the result',
     'help.usageCheck1': 'Check the raw number of differing pixels and the area they cover',
     'help.usageCheck2': 'The size of the difference rate alone does not tell how serious the tampering is',

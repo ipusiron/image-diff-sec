@@ -15,7 +15,8 @@ function app() {
   let nextUrl = 0;
   const element = id => {
     if (!elements.has(id)) {
-      const node = { value: "0", width: 2, height: 2, hidden: false, disabled: false, textContent: "", title: "" };
+      const node = { value: "0", width: 2, height: 2, hidden: false, disabled: false, textContent: "", title: "",
+        style: {}, classList: { toggle() {} }, focus() { sandbox.document.activeElement = node; } };
       const context = {
         clearRect() {}, drawImage() {},
         getImageData: () => ({ data: new Uint8ClampedArray(node.width * node.height * 4) }),
@@ -43,7 +44,7 @@ function app() {
     },
     setTimeout: callback => callback(),
     requestAnimationFrame: callback => callback(),
-    Uint8ClampedArray, Uint8Array, Date
+    Uint8ClampedArray, Uint8Array, Date, performance
   };
   sandbox.window = sandbox;
   sandbox.I18n = { t: key => key };
@@ -52,7 +53,7 @@ function app() {
     "js/ui-controller.js", "js/image-processor.js"]) {
     vm.runInContext(readFileSync(join(__dirname, "..", file), "utf8"), context, { filename: file });
   }
-  const file = { type: "image/png", arrayBuffer: async () => new ArrayBuffer(1) };
+  const file = { name: "fixture.png", type: "image/png", arrayBuffer: async () => new ArrayBuffer(1) };
   const load = async (canvas = "canvas1", width = 2, height = 2) => {
     await sandbox.ImageProcessor.handleFileSelect(file, canvas);
     const image = images.at(-1);
@@ -214,4 +215,128 @@ test("PNG保存要求はクリアしてもクリック時のスナップショ�
   finish({ png: true });
   assert.equal(a.downloads.length, 1);
   assert.equal(a.urls.size, 0);
+});
+
+test("ファイル名の方向制御・不可視文字を可視化し、元寸法と比較用寸法を保持する", async () => {
+  const a = app();
+  a.file.name = '<img>旅行\u202Egpj\u200B\u000A.png';
+  await a.load("canvas1", 4097, 1);
+  assert.equal(a.element("canvas1Name").textContent, "<img>旅行[RLO U+202E]gpj[ZWSP U+200B][LF U+000A].png");
+  const info = JSON.parse(a.state("JSON.stringify(imageStates.canvas1.info)"));
+  assert.deepEqual([info.originalWidth, info.originalHeight, info.width, info.height], [4097, 1, 4096, 1]);
+  assert.equal(a.element("canvas1Info").hidden, false);
+  a.ImageProcessor.clearImage("image1", "canvas1");
+  assert.equal(a.element("canvas1Info").hidden, true);
+  assert.equal(a.element("canvas1Name").textContent, "");
+});
+
+for (const scaled of [false, true]) {
+  test(`全体比較の範囲と${scaled ? "縮小後" : "原寸"}の一致説明を区別する`, async () => {
+    const a = app();
+    await a.load("canvas1", scaled ? 4097 : 4, 1);
+    await a.load("canvas2", scaled ? 4096 : 4, 1);
+    a.state('imageStates.canvas2.hash = "different"');
+    await a.ImageProcessor.compareImages();
+    assert.equal(a.element("comparisonScope").textContent, scaled ? "scope.fullScaled" : "scope.full");
+    assert.equal(a.element("canvas1Region").hidden, true);
+    assert.equal(a.state("resultState.hash.extraKey"), scaled ? "hash.scopedEqual" : "hash.metaOnly");
+    a.element("tolerance").value = "5";
+    a.ImageProcessor.renderComparison();
+    assert.equal(a.state("resultState.hash.extraKey"), scaled ? "hash.scopedTolerance" : "hash.metaOnlyTolerance");
+  });
+}
+
+async function prepareCrop(a, largeNumber = 1) {
+  await a.load("canvas" + largeNumber, 8, 6);
+  await a.load("canvas" + (3 - largeNumber), 4, 3);
+  const large = new Uint8ClampedArray(8 * 6 * 4), small = new Uint8ClampedArray(4 * 3 * 4);
+  let seed = 123;
+  for (let i = 0; i < large.length; i += 4) {
+    seed = Math.imul(seed, 1664525) + 1013904223 | 0;
+    large[i] = large[i + 1] = large[i + 2] = seed >>> 24;
+    large[i + 3] = 255;
+  }
+  for (let y = 0; y < 3; y++) small.set(large.subarray(((y + 3) * 8 + 4) * 4, ((y + 3) * 8 + 8) * 4), y * 16);
+  for (const [number, data] of [[largeNumber, large], [3 - largeNumber, small]]) {
+    const ctx = a.element("canvas" + number).getContext();
+    ctx.getImageData = () => ({ data });
+    ctx.strokeRect = ctx.putImageData = ctx.drawImage = () => { throw new Error("source pixels must not be changed"); };
+  }
+  return { large, small };
+}
+
+for (const largeNumber of [1, 2]) {
+  test(`画像${largeNumber}の右下端の切り出しを、元画素に描かず正しい割合の枠で示す`, async () => {
+    const a = app();
+    const { large, small } = await prepareCrop(a, largeNumber);
+    const before = [large.slice(), small.slice()];
+    await a.ImageProcessor.compareImages();
+    const scope = JSON.parse(a.state("JSON.stringify(comparisonScope)"));
+    assert.deepEqual(scope.regions[largeNumber - 1], { x: 4, y: 3, width: 4, height: 3 });
+    assert.deepEqual(scope.regions[2 - largeNumber], { x: 0, y: 0, width: 4, height: 3 });
+    const overlay = a.element("canvas" + largeNumber + "Region");
+    assert.equal(overlay.hidden, false);
+    assert.deepEqual(overlay.style, { left: "50%", top: "50%", width: "50%", height: "50%" });
+    assert.equal(a.element("canvas" + (3 - largeNumber) + "Region").hidden, true);
+    assert.equal(scope.estimated, false);
+    assert.equal(a.state("resultState.diffCount"), 0);
+    assert.deepEqual([large, small], before);
+    a.ImageProcessor.clearImage("image1", "canvas1");
+    assert.equal(overlay.hidden, true);
+    assert.equal(a.element("comparisonScope").textContent, "");
+  });
+}
+
+test("低スコアでも小さい画像の全体を推定とは呼ばず、探索した大画像の領域だけに付ける", async () => {
+  const a = app();
+  await prepareCrop(a, 2);
+  a.state('matchConfidence = () => "low"');
+  await a.ImageProcessor.compareImages();
+  assert.equal(a.element("canvas1RegionText").textContent, "region.compared");
+  assert.equal(a.element("canvas2RegionText").textContent, "region.estimated");
+  assert.equal(a.element("matchWarning").textContent, "match.lowScore");
+});
+
+for (const rejects of [false, true]) {
+  test(`中止後の旧${rejects ? "失敗" : "完了"}は再比較中の状態と通知を上書きしない`, async () => {
+    const a = app();
+    await prepareCrop(a);
+    a.state("globalThis.waits = []; yieldForPaint = () => new Promise((resolve, reject) => waits.push({resolve, reject}))");
+    const old = a.ImageProcessor.compareImages();
+    assert.equal(a.element("cancelCompare").hidden, false);
+    a.ImageProcessor.cancelComparison();
+    assert.equal(a.element("compareButton").disabled, false);
+    assert.equal(a.document.activeElement, a.element("compareButton"));
+    assert.equal(a.element("statusMessage").textContent, "status.cancelled");
+    const latest = a.ImageProcessor.compareImages();
+    a.state(rejects ? 'waits[0].reject(new Error("old failed"))' : "waits[0].resolve()");
+    await old;
+    assert.equal(a.element("compareButton").disabled, true);
+    assert.equal(a.element("image1").disabled, true);
+    assert.equal(a.element("cancelCompare").hidden, false);
+    assert.equal(a.element("statusMessage").textContent, "status.preparing");
+    assert.equal(a.element("errorMessage").textContent, "");
+    a.state("yieldForPaint = async () => {}; waits[1].resolve()");
+    await latest;
+    assert.equal(a.element("compareButton").disabled, false);
+    assert.equal(a.element("cancelCompare").hidden, true);
+    assert.equal(a.state("resultState.diffCount"), 0);
+  });
+}
+
+test("中止後にクリア・再選択でき、古い結果は新しい画像に戻らない", async () => {
+  const a = app();
+  await prepareCrop(a);
+  a.state("globalThis.resume = null; yieldForPaint = () => new Promise(resolve => { resume = resolve; })");
+  const old = a.ImageProcessor.compareImages();
+  a.ImageProcessor.cancelComparison();
+  a.ImageProcessor.clearImage("image1", "canvas1");
+  a.element("canvas1").getContext().drawImage = () => {};
+  await a.load("canvas1", 4, 3);
+  a.state("resume()");
+  await old;
+  assert.equal(a.state("imageStates.canvas1.loaded"), true);
+  assert.equal(a.state("lastComparison"), null);
+  assert.equal(a.element("canvas1Region").hidden, true);
+  assert.equal(a.element("errorMessage").textContent, "");
 });

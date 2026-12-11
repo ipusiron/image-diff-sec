@@ -44,6 +44,15 @@ test("G-11: YAMLの構造・識別値・画像の存在", () => {
     .map(match => match[1]).filter(path => !/^https?:\/\//.test(path));
   assert.deepEqual(images, ["assets/screenshot2.png", "assets/screenshot3.png", "assets/screenshot4.png"]);
   for (const path of images) assert.ok(existsSync(join(root, path)), path);
+  const english = readFileSync(join(root, "README.en.md"), "utf8");
+  const englishImages = [...english.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)]
+    .map(match => match[1]).filter(path => !/^https?:\/\//.test(path));
+  assert.deepEqual(englishImages, ["assets/en/screenshot2.png", "assets/en/screenshot3.png", "assets/en/screenshot4.png"]);
+  for (const path of englishImages) assert.ok(existsSync(join(root, path)), path);
+  for (const [directory, references] of [["assets", images], ["assets/en", englishImages]]) {
+    const actual = readdirSync(join(root, directory)).filter(name => name.endsWith(".png")).map(name => directory + "/" + name);
+    assert.deepEqual(actual.sort(), [...references].sort());
+  }
 });
 
 test("G-11: 全ファイルとディレクトリーを説明付きのツリーへ掲載", () => {

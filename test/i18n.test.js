@@ -18,7 +18,7 @@ const japanese = /[぀-ヿ一-鿿]/;
 test("i18n: 日本語と英語でキーの集合が同じ", () => {
   assert.deepEqual(Object.keys(I18n.ja).filter(key => !(key in I18n.en)), [], "英語に無いキー");
   assert.deepEqual(Object.keys(I18n.en).filter(key => !(key in I18n.ja)), [], "日本語に無いキー");
-  assert.equal(Object.keys(I18n.ja).length, 100);
+  assert.equal(Object.keys(I18n.ja).length, 116);
 });
 
 test("i18n: 差し込みの名前が日本語と英語で一致する", () => {
@@ -139,7 +139,9 @@ test("i18n: 純ロジックの文字列に和文が残っていない", () => {
 test("i18n: 状態で変わるスロットと属性に data-i18n を付けない", () => {
   // apply() は無条件に上書きするので、結果が出ている状態で切り替えると巻き戻る
   for (const id of ["statusMessage", "errorMessage", "matchResult", "matchWarning", "diffRate",
-    "hashResult", "canvas1Hash", "canvas2Hash", "canvas1Notice", "canvas2Notice", "toleranceValue"]) {
+    "hashResult", "canvas1Hash", "canvas2Hash", "canvas1Notice", "canvas2Notice", "toleranceValue",
+    "canvas1Name", "canvas2Name", "canvas1Dimensions", "canvas2Dimensions",
+    "canvas1RegionText", "canvas2RegionText", "comparisonScope"]) {
     assert.doesNotMatch(html, new RegExp('id="' + id + '"[^>]*data-i18n'), id);
   }
   assert.doesNotMatch(html, /id="diffCanvas"[^>]*data-i18n-aria-label/);
