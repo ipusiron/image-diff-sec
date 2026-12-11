@@ -200,8 +200,8 @@ down on load, so the comparison is no longer strict at the original resolution.
 
 - **Stack**: HTML, CSS and vanilla JavaScript. Classic scripts plus conditional CommonJS share code with the tests
 - **Accepted formats**: PNG, JPEG, GIF and WebP. SVG and others are rejected
-- **Load size**: over 4096px in width or height, the image is scaled down with a floored aspect ratio, and both
-  sizes are reported
+- **Load size**: over 4096px in width or height, dimensions are scaled proportionally and rounded down.
+  The shorter side retains at least one pixel, and both sizes are reported
 - **Pixel comparison**: four RGBA components, tolerance 0-255. Equal sizes cost time proportional to the pixel count
 - **Alignment**: multi-level NCC search, best five candidates, a warning below 0.90. Flat images and sizes without
   containment are reported instead of compared
@@ -211,6 +211,11 @@ down on load, so the comparison is no longer strict at the original resolution.
   `{ key, params }`
 - **Memory and time**: the images and the reduced levels are held in the browser. Larger images and wider searches
   cost more time and memory
+- **Responsiveness**: alignment yields to the browser within each search level, so language, theme and help controls
+  remain available. Image changes and repeated comparisons stay disabled until the comparison finishes
+  Waiting for rendering can make the total run time longer than the synchronous search.
+- **Asynchronous work**: reselecting an image prevents stale copy notifications, and one image finishing its load
+  does not clear the other image's load error. PNG export saves the difference image as it was when the button was pressed
 - **Verified**: in Chromium, a 1000×1000 original against a 500×500 crop, with four progress updates
 
 ---
@@ -296,6 +301,8 @@ CSP, the purity of the core functions, the contrast of the palette, line length 
 distribution are checked too. For the dictionaries, the tests check that Japanese and English hold the same keys and
 the same placeholders, that every key used by the HTML and the scripts exists, that no Japanese is left in the
 English dictionary, and that no state-dependent slot or attribute carries `data-i18n`.
+Tests also cover thin-image scaling, image reselection, and failures and recovery in drawing, copying and PNG export.
+The incremental alignment search must produce the same candidates, coordinates and scores as the synchronous search.
 
 ---
 
@@ -361,6 +368,7 @@ image-diff-sec/                     # A tampering detector that compares two ima
 │   ├── format.test.js              # Line length and readability
 │   ├── html.test.js                # CSP, ARIA and the absence of external loads
 │   ├── i18n.test.js                # Dictionaries, data-i18n and untranslated strings
+│   ├── image-state.test.js         # Async load, copy and PNG export state and failure handling
 │   ├── pixel-diff.test.js          # Pixel comparison and the parts of the result text
 │   ├── readme.test.js              # Tables, images, the tree and the YAML block
 │   ├── samples.test.js             # Differences, areas and SHA-256 of the bundled samples
@@ -383,10 +391,11 @@ image-diff-sec/                     # A tampering detector that compares two ima
 
 ## 💻 Requirements
 
-Any current browser with Canvas, Blob and Web Crypto. On this machine, Chromium loaded images over HTTP and from
-`file://`, and the comparison, SHA-256 and PNG export all worked. From the first paint through the comparison there
-were no CSP violations, no 404s and no console errors or warnings. Other browsers, and the decoding of every image
-format, have not been verified.
+Any current browser with Canvas, Blob and Web Crypto. On this machine, Chromium and Firefox loaded images over HTTP
+and from `file://`, and the comparison, SHA-256 and PNG export all worked. Across 32 combinations of Japanese/English,
+light/dark themes and 320px/1280px widths, there was no page overflow. From the first paint through the comparison
+there were no CSP violations, no 404s and no console errors or warnings. Matching decode results across all browsers
+and image formats have not been verified.
 
 To open it directly, open `index.html` in a browser. To serve it over local HTTP, run this at the repository root:
 

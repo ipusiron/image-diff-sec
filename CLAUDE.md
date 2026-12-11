@@ -25,6 +25,7 @@
 - **js/core/pixel-diff.js**: `comparePixels`・`cropRegion`・`formatRate`・`formatCount`・`describeResult`
 - **js/core/template-match.js**: `toLuma`・`chooseLargeSmall`・`downsample`・`coarsestFactor`・`isFlat`・`matchConfidence`
 - **js/core/template-match.jsの探索API**: `buildLevels`・`searchCoarsest`・`refineLevel`・`findBestMatch`
+- **段内分割API**: `searchCoarsestSteps`・`refineLevelSteps`。generatorの完了値が同期APIと同じ候補配列
 - **js/core/hash.js**: `toHex`によるSHA-256の16進表記への変換
 - **js/i18n.js**: 日本語と英語の辞書、`t`・`apply`・`init`・`setLanguage`。他のスクリプトより先に読み込む
 - **js/image-processor.js**: Blob URLによる画像読み込み、状態管理、段ごとの探索、差分描画、ハッシュ・PNG保存
@@ -43,6 +44,7 @@
 位置合わせはブロック平均の縮小画像を使うNCCの多段探索です。粗い段で全位置を探索し、上位5候補を保持します。
 近接候補はx・yの両方が2以内ならまとめ、次の段では座標を2倍した位置の周囲±3を探索します。
 スコアの比較は同じ段の中だけで行います。ブラウザーは段の間でrequestAnimationFrameを待ち、進捗を描画します。
+段の途中も分割APIを使い、約12msごとにrequestAnimationFrameへ制御を返します。候補の列挙順・計算順・上位5候補は同期APIと同一です。
 
 小さい側が単色、または最良スコアが0なら位置合わせ不能とし、差分の数値を出しません。
 スコア0.9以上はhigh、0.9未満はlowとして警告しますが、位置が外れたとは断定しません。
@@ -68,6 +70,8 @@
 - SHA-256は元ファイル全体から計算。画素一致とファイル一致を区別
 - crypto.subtleがなくても画素比較を継続。ストレージの例外でもテーマ切り替えを継続
 - 比較中は再実行・画像変更を無効化。読込中の古い非同期処理は現在の状態を上書きしない
+- 一方の画像の読込完了で、他方の読込エラーを消さない。描画失敗はURLを解放し、再選択で復帰可能にする
+- コピーとPNG保存の失敗通知は、画像・結果・通知の世代と操作の順序を確認。PNG保存自体は押した時点の画像を保存する
 - alertやconsoleへの出力をアプリJSに入れない。エラーと進捗は画面内に表示
 - 画像・入力をinnerHTMLへ埋め込まない。メッセージはtextContentを使用
 
@@ -90,6 +94,7 @@
 
 ブラウザー描画後のRGBAを比べるため、色空間変換・Exifの向き補正の影響があります。
 幅または高さが4096pxを超えた場合は元の計算方法で縮小し、元と縮小後の寸法を通知します。
+切り捨てで0画素にならないように、短辺を最低1画素にします。
 縮小後は元解像度での厳密な比較になりません。ファイルのバイト列の一致はSHA-256で確認します。
 
 ### Performance Considerations
@@ -99,7 +104,7 @@
 
 ### Browser Compatibility
 
-インストール済みChromiumでHTTPとfile://の読み込み・比較・SHA-256・PNG保存を確認しています。
+インストール済みChromiumとFirefoxでHTTPとfile://の読み込み・比較・SHA-256・PNG保存を確認しています。
 現在のCanvas・Blob・Web Crypto・requestAnimationFrameを備えたブラウザーが対象です。
 古いブラウザーの最低バージョンを根拠なく記載しないでください。
 

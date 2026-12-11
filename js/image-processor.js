@@ -9,6 +9,8 @@ let lastComparison = null;
 // 画面に出ている文言は { key, params } で覚え、言語の切り替えで訳し直す。訳した文字列は状態に入れない。
 let matchState = null;
 let resultState = null;
+let copyAttempt = 0;
+let saveAttempt = 0;
 
 function emptyImageState() {
   return { loaded: false, hash: null, notice: null };
@@ -94,8 +96,29 @@ async function handleFileSelect(file, canvasId) {
   const objectUrl = URL.createObjectURL(file);
   objectUrls.set(canvasId, objectUrl);
 
-  img.onload = async () => {
+  const releaseUrl = () => {
+    URL.revokeObjectURL(objectUrl);
+    if (objectUrls.get(canvasId) === objectUrl) objectUrls.delete(canvasId);
+  };
+  const failLoad = () => {
+    releaseUrl();
     if (imageStates[canvasId] !== state) return;
+    imageStates[canvasId] = emptyImageState();
+    const canvas = document.getElementById(canvasId);
+    canvas.width = 0;
+    canvas.height = 0;
+    canvas.hidden = true;
+    renderHashLabel(canvasId);
+    renderNotice(canvasId);
+    document.getElementById(canvasId + "Copy").disabled = true;
+    window.UIController.showMessage("error.loadFailed", true);
+  };
+
+  img.onload = async () => {
+    if (imageStates[canvasId] !== state) {
+      releaseUrl();
+      return;
+    }
     const canvas = document.getElementById(canvasId);
     const MAX_SIZE = 4096;
     let width = img.width;
@@ -103,8 +126,8 @@ async function handleFileSelect(file, canvasId) {
 
     if (width > MAX_SIZE || height > MAX_SIZE) {
       const scale = Math.min(MAX_SIZE / width, MAX_SIZE / height);
-      width = Math.floor(width * scale);
-      height = Math.floor(height * scale);
+      width = Math.max(1, Math.floor(width * scale));
+      height = Math.max(1, Math.floor(height * scale));
       state.notice = {
         key: "notice.downscaled",
         params: {
@@ -115,13 +138,18 @@ async function handleFileSelect(file, canvasId) {
       renderNotice(canvasId);
     }
 
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0, width, height);
-    canvas.hidden = false;
-    URL.revokeObjectURL(objectUrl);
-    objectUrls.delete(canvasId);
+    try {
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("canvas unavailable");
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.hidden = false;
+    } catch {
+      failLoad();
+      return;
+    }
+    releaseUrl();
 
     try {
       if (!globalThis.crypto?.subtle) throw new Error("digest unavailable");
@@ -133,15 +161,10 @@ async function handleFileSelect(file, canvasId) {
     state.loaded = true;
     renderHashLabel(canvasId);
     document.getElementById(canvasId + "Copy").disabled = !state.hash;
-    window.UIController.showMessage(null);
+    // 別の画像欄で出た読込エラーを、この画像のハッシュ完了で消さない。
   };
 
-  img.onerror = () => {
-    URL.revokeObjectURL(objectUrl);
-    if (imageStates[canvasId] !== state) return;
-    objectUrls.delete(canvasId);
-    window.UIController.showMessage("error.loadFailed", true);
-  };
+  img.onerror = failLoad;
   img.src = objectUrl;
 }
 
@@ -167,6 +190,17 @@ async function yieldForPaint() {
   // 次の描画まで待ち、進捗が画面へ反映されてから次段を計算する。
   await new Promise(requestAnimationFrame);
   await new Promise(requestAnimationFrame);
+}
+
+async function finishMatchSteps(steps) {
+  let started = performance.now();
+  for (let step = steps.next(); ; step = steps.next()) {
+    if (step.done) return step.value;
+    if (performance.now() - started >= 12) {
+      await new Promise(requestAnimationFrame);
+      started = performance.now();
+    }
+  }
 }
 
 // 重複領域の検出と比較
@@ -204,7 +238,8 @@ async function compareImagesWithOverlap() {
     for (let i = 0; i < levels.length; i++) {
       window.UIController.showMessage("status.aligning", false, { step: i + 1, total: levels.length });
       await yieldForPaint();
-      candidates = i === 0 ? searchCoarsest(levels[i]) : refineLevel(levels[i], candidates);
+      const steps = i === 0 ? searchCoarsestSteps(levels[i]) : refineLevelSteps(levels[i], candidates);
+      candidates = await finishMatchSteps(steps);
     }
     const match = candidates[0];
     if (match.score === 0) {
@@ -310,9 +345,16 @@ function compareImages() {
 // 差分画像の保存。生成したURLはクリック後に解放する。
 function saveDiff() {
   if (!lastComparison || comparing) return;
-  document.getElementById("diffCanvas").toBlob(blob => {
+  const result = resultState;
+  const revision = window.UIController.messageRevision;
+  const attempt = ++saveAttempt;
+  const current = () => resultState === result && window.UIController.messageRevision === revision && saveAttempt === attempt;
+  const failSave = () => {
+    if (current()) window.UIController.showMessage("error.saveFailed", true);
+  };
+  const saveBlob = blob => {
     if (!blob) {
-      window.UIController.showMessage("error.saveFailed", true);
+      failSave();
       return;
     }
     const date = new Date();
@@ -327,17 +369,29 @@ function saveDiff() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }, "image/png");
+    if (current()) window.UIController.showMessage(null);
+  };
+  try {
+    // toBlob は呼び出し時の画像を保存する。後からクリアしても保存要求は維持する。
+    document.getElementById("diffCanvas").toBlob(saveBlob, "image/png");
+  } catch {
+    failSave();
+  }
 }
 
 async function copyHash(canvasId) {
-  const hash = imageStates[canvasId].hash;
+  const state = imageStates[canvasId];
+  const hash = state.hash;
   if (!hash) return;
+  const revision = window.UIController.messageRevision;
+  const attempt = ++copyAttempt;
+  const current = () => imageStates[canvasId] === state && copyAttempt === attempt &&
+    window.UIController.messageRevision === revision;
   try {
     await navigator.clipboard.writeText(hash);
-    window.UIController.showMessage("notice.copied");
+    if (current()) window.UIController.showMessage("notice.copied");
   } catch {
-    window.UIController.showMessage("error.copyFailed", true);
+    if (current()) window.UIController.showMessage("error.copyFailed", true);
   }
 }
 
@@ -349,7 +403,7 @@ function clearImage(inputId, canvasId) {
   input.value = "";
   const canvas = document.getElementById(canvasId);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
   canvas.width = 0;
   canvas.height = 0;
   canvas.hidden = true;
