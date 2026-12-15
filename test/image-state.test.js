@@ -191,6 +191,66 @@ test("PNG生成の同期例外を画面通知にし、再保存で復帰する",
   assert.equal(a.element("errorMessage").textContent, "");
 });
 
+test("画像の一時URLを作れない場合も選び直せる", async () => {
+  const a = app(), create = a.URL.createObjectURL;
+  a.URL.createObjectURL = () => { throw new Error("allocation failed"); };
+  await assert.doesNotReject(a.ImageProcessor.handleFileSelect(a.file, "canvas1"));
+  assert.equal(a.element("errorMessage").textContent, "error.loadFailed");
+  assert.equal(a.element("canvas1").hidden, true);
+  a.URL.createObjectURL = create;
+  await a.load();
+  assert.equal(a.state("imageStates.canvas1.loaded"), true);
+  assert.equal(a.element("errorMessage").textContent, "");
+});
+
+test("許容差の再描画で失敗したら前の結果と保存を無効にし、再比較できる", async () => {
+  const a = app();
+  await a.load("canvas1"); await a.load("canvas2");
+  await a.ImageProcessor.compareImages();
+  const ctx = a.element("diffCanvas").getContext(), create = ctx.createImageData;
+  assert.ok(a.element("diffRate").textContent);
+  ctx.createImageData = () => { throw new Error("allocation failed"); };
+  a.element("tolerance").value = "12";
+  assert.doesNotThrow(() => a.ImageProcessor.renderComparison());
+  a.ImageProcessor.renderTexts();
+  for (const id of ["diffRate", "hashResult", "comparisonScope", "canvas1RegionText"]) {
+    assert.equal(a.element(id).textContent, "");
+  }
+  assert.equal(a.element("diffCanvas").hidden, true);
+  assert.equal(a.element("saveDiff").disabled, true);
+  assert.equal(a.element("errorMessage").textContent, "error.compareFailed");
+  a.ImageProcessor.saveDiff();
+  assert.equal(a.downloads.length, 0);
+  ctx.createImageData = create;
+  await a.ImageProcessor.compareImages();
+  assert.match(a.element("diffRate").textContent, /diff.tolerance/);
+  assert.equal(a.element("saveDiff").disabled, false);
+  assert.equal(a.element("errorMessage").textContent, "");
+});
+
+test("非同期のPNGダウンロード開始に失敗してもリンクとURLを解放し、再保存できる", async () => {
+  const a = app();
+  await a.load("canvas1"); await a.load("canvas2");
+  await a.ImageProcessor.compareImages();
+  let finish, removed = false;
+  const create = a.document.createElement;
+  a.element("diffCanvas").toBlob = callback => { finish = callback; };
+  a.document.createElement = () => ({
+    click() { throw new Error("download failed"); },
+    remove() { removed = true; }
+  });
+  a.ImageProcessor.saveDiff();
+  assert.doesNotThrow(() => finish({ png: true }));
+  assert.ok(removed);
+  assert.equal(a.urls.size, 0);
+  assert.equal(a.element("errorMessage").textContent, "error.saveFailed");
+  a.document.createElement = create;
+  a.ImageProcessor.saveDiff();
+  finish({ png: true });
+  assert.equal(a.downloads.length, 1);
+  assert.equal(a.element("errorMessage").textContent, "");
+});
+
 test("古いPNG生成の失敗は変更後の結果に通知しない", async () => {
   const a = app();
   await a.load("canvas1"); await a.load("canvas2");

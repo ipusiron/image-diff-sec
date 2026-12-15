@@ -217,12 +217,13 @@ async function handleFileSelect(file, canvasId, sampleJob = null) {
   state.sampleJob = sampleJob;
   imageStates[canvasId] = state;
   const img = new Image();
-  const objectUrl = URL.createObjectURL(file);
-  objectUrls.set(canvasId, objectUrl);
+  let objectUrl;
 
   const releaseUrl = () => {
+    if (!objectUrl) return;
     URL.revokeObjectURL(objectUrl);
     if (objectUrls.get(canvasId) === objectUrl) objectUrls.delete(canvasId);
+    objectUrl = null;
   };
   const failLoad = () => {
     releaseUrl();
@@ -295,7 +296,13 @@ async function handleFileSelect(file, canvasId, sampleJob = null) {
   };
 
   img.onerror = failLoad;
-  img.src = objectUrl;
+  try {
+    objectUrl = URL.createObjectURL(file);
+    objectUrls.set(canvasId, objectUrl);
+    img.src = objectUrl;
+  } catch {
+    failLoad();
+  }
 }
 
 function readCanvas(canvas) {
@@ -441,6 +448,16 @@ function compareImagesSameSize(canvas1, canvas2) {
 
 function renderComparison() {
   if (!lastComparison) return;
+  // 許容差の変更時は compareImagesWithOverlap の外からも呼ばれる。
+  try {
+    drawComparison();
+  } catch {
+    resetResult();
+    window.UIController.showMessage("error.compareFailed", true);
+  }
+}
+
+function drawComparison() {
   const { a, b, width, height } = lastComparison;
   const tolerance = Number(document.getElementById("tolerance").value);
   const result = comparePixels(a, b, width, height, tolerance);
@@ -526,15 +543,22 @@ function saveDiff() {
     const pad = value => String(value).padStart(2, "0");
     const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_` +
       `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `imagediffsec_diff_${stamp}.png`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    if (current()) window.UIController.showMessage(null);
+    // toBlobのコールバックは呼び出し元のtryを抜けてから実行される。
+    let url, link;
+    try {
+      url = URL.createObjectURL(blob);
+      link = document.createElement("a");
+      link.href = url;
+      link.download = `imagediffsec_diff_${stamp}.png`;
+      document.body.append(link);
+      link.click();
+      if (current()) window.UIController.showMessage(null);
+    } catch {
+      failSave();
+    } finally {
+      link?.remove();
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
   try {
     // toBlob は呼び出し時の画像を保存する。後からクリアしても保存要求は維持する。
